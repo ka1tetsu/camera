@@ -361,47 +361,60 @@ const lc=document.createElement('canvas');lc.width=24;lc.height=32;const lx=lc.g
 setInterval(()=>{if(!S.cam||!vid.videoWidth||document.hidden)return;try{lx.drawImage(vid,0,0,24,32);const d=lx.getImageData(0,0,24,32).data;let s=0;for(let i=0;i<d.length;i+=4)s+=d[i]*.3+d[i+1]*.59+d[i+2]*.11;const dark=s/(d.length/4)<70;
   if(dark!==S.dark){S.dark=dark;if(!S.rec){const st=$('#stat');st.lastChild.textContent=dark&&S.hq?'無音・ナイト':'無音'}}}catch(e){}},1000);
 /* multi-frame merge: align each frame to the first, average, skip moving pixels, light sharpen */
-const WORKER=`onmessage=e=>{try{
-const{frames,W,H,sx,sy,cw,ch,mirror,sharpen}=e.data,oc=new OffscreenCanvas(W,H),c=oc.getContext('2d',{willReadFrequently:true});
+const WORKER=`onmessage=async e=>{try{
+const T0=performance.now(),tm={};const mark=k=>tm[k]=Math.round(performance.now()-T0);
+const{frames,W,H,sx,sy,cw,ch,mirror,sharpen,encode}=e.data,oc=new OffscreenCanvas(W,H),c=oc.getContext('2d',{willReadFrequently:true});
 c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
-const lum=(d,i)=>d[i]*.3+d[i+1]*.59+d[i+2]*.11;
-/* 1. lucky imaging: measure each frame's sharpness on a native-resolution centre patch; the sharpest becomes the reference, shaken frames are dropped */
-const P=384,pc=new OffscreenCanvas(P,P),px=pc.getContext('2d',{willReadFrequently:true});
+const n=W*H;
+/* 1. sharpness of a native-resolution centre patch: the sharpest frame is the reference, shaken ones are dropped */
+const P=320,pc=new OffscreenCanvas(P,P),px=pc.getContext('2d',{willReadFrequently:true});
 const sharp=b=>{px.drawImage(b,sx+cw/2-P/2,sy+ch/2-P/2,P,P,0,0,P,P);const d=px.getImageData(0,0,P,P).data,w4=P*4;let s=0;
-  for(let y=2;y<P-2;y+=2)for(let x=2;x<P-2;x+=2){const i=(y*P+x)*4;s+=Math.abs(4*lum(d,i)-lum(d,i-4)-lum(d,i+4)-lum(d,i-w4)-lum(d,i+w4))}return s};
+  for(let y=2;y<P-2;y+=2)for(let x=2;x<P-2;x+=2){const i=(y*P+x)*4,v=d[i+1]*4-d[i-3]-d[i+5]-d[i+1-w4]-d[i+1+w4];s+=v<0?-v:v}return s};
 const sc=frames.map(sharp),top=Math.max(...sc),ri=sc.indexOf(top);
 const order=[ri,...frames.map((_,i)=>i).filter(i=>i!==ri&&sc[i]>=top*.8)];
-frames.forEach((b,i)=>{if(!order.includes(i)&&b.close)b.close()});
+frames.forEach((b,i)=>{if(!order.includes(i)&&b.close)b.close()});mark('sharp');
 const get=b=>{c.save();c.clearRect(0,0,W,H);if(mirror){c.translate(W,0);c.scale(-1,1)}c.drawImage(b,sx,sy,cw,ch,0,0,W,H);c.restore();if(b.close)b.close();return c.getImageData(0,0,W,H).data};
-const n=W*H,ref=get(frames[ri]),Z=8,zw=W/Z|0,zh=H/Z|0;
-const small=d=>{const o=new Float32Array(zw*zh);for(let y=0;y<zh;y++)for(let x=0;x<zw;x++){const i=((y*Z+3)*W+x*Z+3)*4;o[y*zw+x]=(lum(d,i)+lum(d,i+4)+lum(d,i+W*4)+lum(d,i+W*4+4))/4}return o};
-/* noise level of the reference: sets how different a pixel may be before it is treated as motion */
-let nd=[];for(let y=H/4|0;y<H*3/4;y+=7)for(let x=W/4|0;x<W*3/4;x+=7){const i=(y*W+x)*4;nd.push(Math.abs(lum(ref,i)-lum(ref,i+4)))}
-nd.sort((a,b)=>a-b);const sigma=nd[nd.length>>1]/.954,thr=Math.max(30,Math.min(110,sigma*9));
-const rs=small(ref),sum=new Uint16Array(n*3),cnt=new Uint8Array(n);
+const luma=d=>{const o=new Uint8Array(n);for(let i=0,j=0;i<n;i++,j+=4)o[i]=(d[j]*77+d[j+1]*151+d[j+2]*28)>>8;return o};
+const Z=8,zw=W/Z|0,zh=H/Z|0;
+const small=L=>{const o=new Int16Array(zw*zh);for(let y=0;y<zh;y++)for(let x=0;x<zw;x++){const i=(y*Z+3)*W+x*Z+3;o[y*zw+x]=L[i]+L[i+1]+L[i+W]+L[i+W+1]}return o};
+const ref=get(frames[ri]),rl=luma(ref),rs=small(rl);mark('ref');
+let nd=[];for(let y=H/4|0;y<H*3/4;y+=7)for(let x=W/4|0;x<W*3/4;x+=7){const i=y*W+x;nd.push(Math.abs(rl[i]-rl[i+1]))}
+nd.sort((a,b)=>a-b);const sigma=nd[nd.length>>1]/.954,thr=Math.max(10,Math.min(40,sigma*3.5));
+const out=new Uint8ClampedArray(n*4);
+if(order.length===1)out.set(ref);
+else{
+const sum=new Uint16Array(n*3),cnt=new Uint8Array(n);
 for(let i=0,j=0;i<n;i++,j+=4){sum[i*3]=ref[j];sum[i*3+1]=ref[j+1];sum[i*3+2]=ref[j+2];cnt[i]=1}
-const T=96;
+const T=128;
 for(const fi of order.slice(1)){
-  const d=get(frames[fi]),ds=small(d),R=6,m=R+2;let best=1e18,bx=0,by=0;
-  for(let oy=-R;oy<=R;oy++)for(let ox=-R;ox<=R;ox++){let s=0;for(let y=m;y<zh-m;y+=2)for(let x=m;x<zw-m;x+=2)s+=Math.abs(rs[y*zw+x]-ds[(y+oy)*zw+x+ox]);if(s<best){best=s;bx=ox;by=oy}}
+  const d=get(frames[fi]),dl=luma(d),ds=small(dl),R=6,m=R+2;let best=1e18,bx=0,by=0;
+  for(let oy=-R;oy<=R;oy++)for(let ox=-R;ox<=R;ox++){let s=0;for(let y=m;y<zh-m;y+=2){const a=y*zw,b=(y+oy)*zw+ox;for(let x=m;x<zw-m;x+=2){const v=rs[a+x]-ds[b+x];s+=v<0?-v:v}}if(s<best){best=s;bx=ox;by=oy}}
   let gx=bx*Z,gy=by*Z,b2=1e18,rx=gx,ry=gy;
-  for(let oy=-4;oy<=4;oy++)for(let ox=-4;ox<=4;ox++){const X=gx+ox,Y=gy+oy;let s=0;for(let y=H/4|0;y<H*3/4;y+=12)for(let x=W/4|0;x<W*3/4;x+=12)s+=Math.abs(lum(ref,(y*W+x)*4)-lum(d,((y+Y)*W+x+X)*4));if(s<b2){b2=s;rx=X;ry=Y}}
+  for(let oy=-4;oy<=4;oy++)for(let ox=-4;ox<=4;ox++){const X=gx+ox,Y=gy+oy;let s=0;for(let y=H/4|0;y<H*3/4;y+=12){const a=y*W,b=(y+Y)*W+X;for(let x=W/4|0;x<W*3/4;x+=12){const v=rl[a+x]-dl[b+x];s+=v<0?-v:v}}if(s<b2){b2=s;rx=X;ry=Y}}
   gx=rx;gy=ry;
-  /* 2. each 96px tile finds its own offset (hand rotation, rolling shutter), then merges pixel by pixel */
+  /* 2. per-tile offset (hand rotation, rolling shutter), then pixel-by-pixel merge that skips anything that moved */
   for(let ty=0;ty<H;ty+=T)for(let tx=0;tx<W;tx+=T){
     const y1=Math.min(H,ty+T),x1=Math.min(W,tx+T);let tb=1e18,ox0=gx,oy0=gy;
-    for(let oy=-2;oy<=2;oy++)for(let ox=-2;ox<=2;ox++){const X=gx+ox,Y=gy+oy;let s=0,k=0;
-      for(let y=ty+2;y<y1-2;y+=4){const yy=y+Y;if(yy<0||yy>=H)continue;for(let x=tx+2;x<x1-2;x+=4){const xx=x+X;if(xx<0||xx>=W)continue;s+=Math.abs(lum(ref,(y*W+x)*4)-lum(d,(yy*W+xx)*4));k++}}
+    for(let oy=-1;oy<=1;oy++)for(let ox=-1;ox<=1;ox++){const X=gx+ox,Y=gy+oy;let s=0,k=0;
+      for(let y=ty+2;y<y1-2;y+=4){const yy=y+Y;if(yy<0||yy>=H)continue;const a=y*W,b=yy*W+X;for(let x=tx+2;x<x1-2;x+=4){const xx=x+X;if(xx<0||xx>=W)continue;const v=rl[a+x]-dl[b+x];s+=v<0?-v:v;k++}}
       if(k&&s/k<tb){tb=s/k;ox0=X;oy0=Y}}
-    for(let y=ty;y<y1;y++){const yy=y+oy0;if(yy<0||yy>=H)continue;for(let x=tx;x<x1;x++){const xx=x+ox0;if(xx<0||xx>=W)continue;const i=y*W+x,j=i*4,k=(yy*W+xx)*4;
-      if(Math.abs(d[k]-ref[j])+Math.abs(d[k+1]-ref[j+1])+Math.abs(d[k+2]-ref[j+2])>thr)continue;
-      sum[i*3]+=d[k];sum[i*3+1]+=d[k+1];sum[i*3+2]+=d[k+2];cnt[i]++}}
+    const xa=Math.max(tx,-ox0),xb=Math.min(x1,W-ox0);
+    for(let y=ty;y<y1;y++){const yy=y+oy0;if(yy<0||yy>=H)continue;const off=yy*W+ox0-y*W;
+      for(let i=y*W+xa,e2=y*W+xb;i<e2;i++){const k=i+off,v=dl[k]-rl[i];if(v>thr||v<-thr)continue;const i3=i*3,k4=k*4;sum[i3]+=d[k4];sum[i3+1]+=d[k4+1];sum[i3+2]+=d[k4+2];cnt[i]++}}
   }
+  mark('f'+fi);
 }
-const out=new Uint8ClampedArray(n*4);for(let i=0,j=0;i<n;i++,j+=4){const k=cnt[i];out[j]=sum[i*3]/k;out[j+1]=sum[i*3+1]/k;out[j+2]=sum[i*3+2]/k;out[j+3]=255}
-/* 3. unsharp mask, gentler where few frames merged (noise would be sharpened too) */
-if(sharpen>0){const s0=out.slice(),w4=W*4,base=Math.min(1,order.length/3);for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const j=(y*W+x)*4,a=sharpen*(.5+.5*Math.min(1,cnt[y*W+x]/3))*(.6+.4*base);for(let q=j;q<j+3;q++){const v=s0[q];out[q]=v+(v-(s0[q-4]+s0[q+4]+s0[q-w4]+s0[q+w4])/4)*a}}}
-postMessage({ok:true,buf:out.buffer,W,H,used:order.length,of:frames.length},[out.buffer])}catch(err){postMessage({ok:false,msg:String(err)})}}`;
+for(let i=0,j=0;i<n;i++,j+=4){const k=cnt[i],i3=i*3;if(k===1){out[j]=sum[i3];out[j+1]=sum[i3+1];out[j+2]=sum[i3+2]}else{out[j]=sum[i3]/k;out[j+1]=sum[i3+1]/k;out[j+2]=sum[i3+2]/k}out[j+3]=255}
+}
+for(let j=3;j<n*4;j+=4)out[j]=255;
+mark('merge');
+/* 3. unsharp mask on brightness only (no colour noise), one pass */
+if(sharpen>0){const L=luma(out),a=sharpen/4;for(let y=1;y<H-1;y++){const r=y*W;for(let i=r+1,e2=r+W-1;i<e2;i++){const dv=(4*L[i]-L[i-1]-L[i+1]-L[i-W]-L[i+W])*a;if(dv>-1&&dv<1)continue;const j=i*4;out[j]+=dv;out[j+1]+=dv;out[j+2]+=dv}}}
+mark('sharpen');
+/* 4. encode here, off the main thread */
+if(encode){c.putImageData(new ImageData(out,W,H),0,0);const blob=await oc.convertToBlob({type:'image/jpeg',quality:.94});mark('jpeg');postMessage({ok:true,blob,used:order.length,of:frames.length,tm})}
+else postMessage({ok:true,buf:out.buffer,W,H,used:order.length,of:frames.length,tm},[out.buffer])
+}catch(err){postMessage({ok:false,msg:String(err)})}}`;
 let wk=null;function merge(job){return new Promise((res,rej)=>{
   try{if(!wk)wk=new Worker(URL.createObjectURL(new Blob([WORKER],{type:'text/javascript'})))}catch(e){return rej(e)}
   wk.onmessage=e=>e.data.ok?res(e.data):rej(new Error(e.data.msg));wk.onerror=e=>{wk=null;rej(e)};
@@ -419,14 +432,15 @@ async function shoot(){
     const W=Math.round(cw*up),H=Math.round(ch*up),c=document.createElement('canvas');c.width=W;c.height=H;
     let blob=null;
     if(canMerge()){
-      let frames=null;try{frames=await grab(S.dark?8:6)}catch(e){}
+      let frames=null;try{frames=await grab(S.dark?6:4)}catch(e){}
       if(lit)torch(false);if(white)$('#white').classList.remove('on');lit=white=false;blink();
       if(frames){$('#thumb').classList.add('proc');
-        try{const m=await merge({frames,W,H,sx,sy,cw,ch,mirror:mirror(),sharpen:S.dark?.3:.5});
-          const img=new ImageData(new Uint8ClampedArray(m.buf),W,H),f=filt();
-          if(f==='none')c.getContext('2d').putImageData(img,0,0);
-          else{const t=document.createElement('canvas');t.width=W;t.height=H;t.getContext('2d').putImageData(img,0,0);const cx=c.getContext('2d');cx.filter=f;cx.drawImage(t,0,0)}
-          blob=await toBlob(c,'image/jpeg',.95)}catch(e){console.warn(e)}
+        try{const f=filt(),m=await merge({frames,W,H,sx,sy,cw,ch,mirror:mirror(),sharpen:S.dark?.3:.5,encode:f==='none'&&typeof OffscreenCanvas.prototype.convertToBlob==='function'});window.__merge=m.tm;
+          if(m.blob)blob=m.blob;
+          else{const img=new ImageData(new Uint8ClampedArray(m.buf),W,H);
+            if(f==='none')c.getContext('2d').putImageData(img,0,0);
+            else{const t=document.createElement('canvas');t.width=W;t.height=H;t.getContext('2d').putImageData(img,0,0);const cx=c.getContext('2d');cx.filter=f;cx.drawImage(t,0,0)}
+            blob=await toBlob(c,'image/jpeg',.94)}}catch(e){console.warn(e)}
         $('#thumb').classList.remove('proc')}
     }
     if(!blob){draw(c.getContext('2d'),W,H,true);if(lit)torch(false);if(white)$('#white').classList.remove('on');if(!canMerge())blink();blob=dataBlob(c.toDataURL('image/jpeg',.95))}
