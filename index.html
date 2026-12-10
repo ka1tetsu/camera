@@ -4,6 +4,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#000000">
+<meta name="app-version" content="202612100851">
 <title>無音カメラ</title>
 <meta name="claude:search" content="シャッター音を鳴らさずに写真とビデオを撮れるカメラアプリ。iPhone 標準カメラに似た黒い画面（縦・横画面対応）で、モード切替、ズーム、タップでピント・露出、タイマー、グリッド、フィルタ、前後カメラ切替、撮った写真のギャラリーと共有・保存ができる。持ち主のアクセスキーでロックされている。撮った写真は共有シートからカメラロールに保存できる。サイレントカメラ、無音撮影アプリ。">
 <style>
@@ -52,7 +53,7 @@ button:focus-visible{outline:2px solid var(--y);outline-offset:3px;border-radius
 #white.on{opacity:1}
 #toast{position:absolute;top:52px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.55);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:5px 12px;border-radius:99px;font-size:13px;font-weight:600;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
 #toast.on{opacity:1}
-#roll{position:absolute;top:10px;left:10px;display:flex;align-items:center;gap:6px;background:var(--y);color:#000;font-size:13px;font-weight:700;padding:0 12px;height:32px;border-radius:99px;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+#roll{position:absolute;top:10px;left:10px;white-space:nowrap;display:flex;align-items:center;gap:6px;background:var(--y);color:#000;font-size:13px;font-weight:700;padding:0 12px;height:32px;border-radius:99px;box-shadow:0 2px 10px rgba(0,0,0,.35)}
 #roll svg{width:16px;height:16px}
 #roll[hidden]{display:none}
 .gh #saveAll{justify-self:end;font-size:15px}
@@ -122,22 +123,19 @@ button:focus-visible{outline:2px solid var(--y);outline-offset:3px;border-radius
 #lock form button{height:44px;padding:0 16px;border-radius:12px;background:var(--y);color:#000;font-weight:700}
 #lockErr{color:var(--red);font-size:13px;min-height:18px}
 /* landscape: like the iPhone camera, the picture fills the left and the shutter column sits on the right */
-@media (orientation:landscape){
-  #app{max-width:none;display:grid;grid-template-columns:60px minmax(0,1fr) 104px 104px;grid-template-rows:minmax(0,1fr)}
-  .top{height:auto;width:60px;flex-direction:column;padding:12px 0}
-  .pill{writing-mode:vertical-rl;padding:10px 4px}.pill svg{transform:rotate(90deg)}
-  .pill.rec{padding:9px 3px}
-  .under{height:auto;margin:0}
-  #track{flex-direction:column;width:100%;height:auto;gap:12px}
-  #track button{min-height:36px}
-  .opts{flex-direction:column;justify-content:safe center;overflow:auto;padding:8px 4px;gap:8px;transform:translateX(20px)}
-  .under.open .modes{transform:translateX(-20px)}
-  .opts button{height:auto;min-height:32px;padding:6px 8px;white-space:normal;font-size:11px;line-height:1.2;width:96px}
-  .ctrl{height:100%!important;grid-template-columns:1fr;grid-template-rows:1fr auto 1fr;justify-items:center;padding:16px 0}
-  #flip{grid-row:1;align-self:start;justify-self:center}#shutter{grid-row:2}#thumb{grid-row:3;align-self:end;justify-self:center}
-  #roll{max-width:calc(100% - 20px)}
-}
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+html.land #app{max-width:none;display:grid;grid-template-columns:60px minmax(0,1fr) 104px 104px;grid-template-rows:minmax(0,1fr)}
+html.land .top{height:auto;width:60px;flex-direction:column;padding:12px 0}
+html.land .pill{writing-mode:vertical-rl;padding:10px 4px}html.land .pill svg{transform:rotate(90deg)}
+html.land .pill.rec{padding:9px 3px}
+html.land .under{height:auto;margin:0}
+html.land #track{flex-direction:column;width:100%;height:auto;gap:12px}
+html.land #track button{min-height:36px}
+html.land .opts{flex-direction:column;justify-content:safe center;overflow:auto;padding:8px 4px;gap:8px;transform:translateX(20px)}
+html.land .under.open .modes{transform:translateX(-20px)}
+html.land .opts button{height:auto;min-height:32px;padding:6px 8px;white-space:normal;font-size:11px;line-height:1.2;width:96px}
+html.land .ctrl{height:100%!important;grid-template-columns:1fr;grid-template-rows:1fr auto 1fr;justify-items:center;padding:16px 0}
+html.land #flip{grid-row:1;align-self:start;justify-self:center}html.land #shutter{grid-row:2}html.land #thumb{grid-row:3;align-self:end;justify-self:center}
+html.land #roll{max-width:calc(100% - 20px)}@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media (max-height:640px){.ctrl{height:100px}#shutter{width:68px;height:68px}#shutter span{width:54px;height:54px}}
 </style></head><body>
 <div id="app">
@@ -223,10 +221,12 @@ function drawDemo(t){
 }
 
 /* ---------- geometry ---------- */
-const land=()=>innerWidth>innerHeight;
+const land=()=>document.documentElement.classList.contains('land');
+function orient(){document.documentElement.classList.toggle('land',innerWidth>innerHeight)}
+orient();
 const aspect=()=>{const a=S.mode==='スクエア'?1:S.mode==='ビデオ'?9/16:S.ratio==='16:9'?9/16:3/4;return land()?1/a:a};
 function src(){return S.cam&&vid.videoWidth?[vid,vid.videoWidth,vid.videoHeight]:[demo,demo.width,demo.height]}
-function crop(sw,sh,a){let cw=sw,ch=sh;if(sw/sh>a)cw=sh*a;else ch=sw/a;const dz=S.cam?S.zoom/S.hw:S.zoom;cw/=dz;ch/=dz;return[(sw-cw)/2,(sh-ch)/2,cw,ch]}
+function crop(sw,sh,a){let cw=sw,ch=sh;if(sw/sh>a)cw=sh*a;else ch=sw/a;const dz=S.cam?Math.max(1,S.zoom/S.hw):S.zoom;cw/=dz;ch/=dz;return[(sw-cw)/2,(sh-ch)/2,cw,ch]}
 const filt=()=>{const f=FILTERS[S.filter][1],e=S.ev&&!S.hwEv?`brightness(${(1+S.ev*.6).toFixed(2)})`:'';return (f+' '+e).trim()||'none'};
 const mirror=()=>S.facing==='user';
 function draw(ctx,W,H,withFilter){
@@ -247,12 +247,12 @@ function loop(t){
   if(S.rec&&!S.recDirect&&rc.width)draw(rx,rc.width,rc.height,true);
   requestAnimationFrame(loop)}
 /* live preview = the camera's own <video> (sharp, GPU-scaled); zoom, mirror and filters as CSS */
-function applyView(){const dz=S.zoom/S.hw;vid.style.transform=`scale(${mirror()?-dz:dz},${dz})`;vid.style.filter=filt()}
-let zt=0;function setZoom(z){
+function applyView(){const dz=Math.max(1,S.zoom/S.hw);vid.style.transform=`scale(${mirror()?-dz:dz},${dz})`;vid.style.filter=filt()}
+let zt=0,zreq=0;function setZoom(z,force){
   const tr=S.stream&&S.stream.getVideoTracks()[0],cap=tr&&tr.getCapabilities&&tr.getCapabilities().zoom;
   S.zoom=Math.min(cap?Math.min(cap.max,10):5,Math.max(1,z));
   if(cap&&S.cam){const hz=Math.max(cap.min,Math.min(cap.max,S.zoom));const now=performance.now();
-    if(now-zt>60||z===Math.round(z)){zt=now;tr.applyConstraints({advanced:[{zoom:hz}]}).then(()=>{S.hw=hz;applyView()}).catch(()=>{})}}
+    if(force||now-zt>60||z===Math.round(z)){zt=now;const id=++zreq;tr.applyConstraints({advanced:[{zoom:hz}]}).then(()=>{if(id===zreq){S.hw=hz;applyView()}}).catch(()=>{})}}
   applyView();renderZoom()}
 const rc=document.createElement('canvas'),rx=rc.getContext('2d');
 
@@ -321,7 +321,7 @@ async function addItem(it){const id=await tx('readwrite',st=>st.add(it));it.id=i
 async function delItem(it){await tx('readwrite',st=>st.delete(it.id));URL.revokeObjectURL(it.url);URL.revokeObjectURL(it.purl);items=items.filter(x=>x!==it)}
 const clean=it=>({id:it.id,type:it.type,blob:it.blob,poster:it.poster,t:it.t,saved:!!it.saved});
 function markSaved(list){list.forEach(it=>{it.saved=true;tx('readwrite',st=>st.put(clean(it)))});renderRoll();if(!$('#gal').hidden)galTitle()}
-function renderRoll(){const n=items.filter(i=>!i.saved).length;$('#roll').hidden=!n;$('#rollN').textContent=`カメラロールに保存（${n}）`;$('#saveAll').style.visibility=n?'':'hidden'}
+function renderRoll(){const n=items.filter(i=>!i.saved).length;$('#roll').hidden=!n;$('#rollN').textContent=`保存 ${n}枚`;$('#saveAll').style.visibility=n?'':'hidden'}
 function fname(it){const d=new Date(it.t),p=n=>String(n).padStart(2,'0');const ext=it.type==='video'?(it.blob.type.includes('mp4')?'mp4':'webm'):'jpg';return `IMG_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}_${String(it.t%1000).padStart(3,'0')}.${ext}`}
 /* Saving to the camera roll: the web can only reach Photos through the share sheet ("画像を保存"). Call this before any await inside a tap. */
 function saveToRoll(list){
@@ -486,7 +486,7 @@ frame.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId)||!g0)return;pt
   if(g0.focused&&Math.abs(dy)>6&&Math.abs(dy)>Math.abs(dx)){g0.moved=true;S.ev=Math.max(-1,Math.min(1,g0.ev-dy/160));applyEv();$('#sun').style.transform=`translateY(${-S.ev*50}px)`;$('#focus').classList.remove('dim');renderOpts();keepFocus()}
   else if(Math.abs(dx)>10)g0.moved=true});
 const endPtr=e=>{if(!pts.has(e.pointerId))return;pts.delete(e.pointerId);if(!g0)return;
-  if(g0.pinch){if(!pts.size)g0=null;return}
+  if(g0.pinch){if(!pts.size){g0=null;setZoom(S.zoom,true)}return}
   const dx=e.clientX-g0.x,dy=e.clientY-g0.y;
   if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5){const i=MODES.indexOf(S.mode)+(dx<0?1:-1);if(MODES[i])setMode(MODES[i])}
   else if(!g0.moved&&e.type==='pointerup'){const r=frame.getBoundingClientRect(),f=$('#focus');f.style.left=(e.clientX-r.left)+'px';f.style.top=(e.clientY-r.top)+'px';S.ev=0;applyEv();focusAt((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height);$('#sun').style.transform='';renderOpts();f.classList.remove('on','dim');void f.offsetWidth;f.classList.add('on');keepFocus()}
@@ -537,6 +537,10 @@ $('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet')$('#sheet').hi
 $('#del').addEventListener('click',async()=>{$('#sheet').hidden=true;const it=items[cur];if(!it)return;await delItem(it);renderThumb(false);if(!items.length){closeGal();return}cur=Math.min(cur,items.length-1);const keep=cur;openGal();cur=keep;requestAnimationFrame(()=>{strip.scrollLeft=cur*strip.clientWidth;galTitle()})});
 $('#share').addEventListener('click',()=>{const it=items[cur];if(it)saveToRoll([it])});
 
+/* ---------- always run the newest version (Safari / home-screen apps can keep an old copy) ---------- */
+(async()=>{try{if(!/github\.io$/.test(location.hostname))return;const cur=document.querySelector('meta[name=app-version]').content;
+  const t=await(await fetch(location.pathname,{cache:'reload'})).text(),m=t.match(/name="app-version" content="([^"]+)"/);
+  if(m&&m[1]!==cur){try{if(sessionStorage.getItem('upd')===m[1])return;sessionStorage.setItem('upd',m[1])}catch(e){}location.reload()}}catch(e){}})();
 /* ---------- owner lock: only the SHA-256 of the key lives here; the key itself is in the owner's link (#key) ---------- */
 const KEY_HASH='83e85f82b2f837e2c50913babd9880b6ef76bcb06b4a56199896d63b97820e6d';
 async function hash(t){if(!crypto.subtle)return'';const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
@@ -546,7 +550,9 @@ function boot(){if(started)return;started=true;$('#lock').hidden=true;renderMode
 $('#lockForm').addEventListener('submit',async e=>{e.preventDefault();if(await tryKey($('#lockKey').value)){if(location.hash.slice(1)!==$('#lockKey').value.trim())location.hash=$('#lockKey').value.trim();boot()}else $('#lockErr').textContent='キーが違います'});
 (async()=>{let saved='';try{saved=localStorage.getItem('silentcam-key')||''}catch(e){}
   if(await tryKey(decodeURIComponent(location.hash.slice(1)))||await tryKey(saved))boot()})();
-addEventListener('resize',()=>{renderModes();fit()});
+addEventListener('resize',()=>{orient();renderModes();fit()});
+addEventListener('orientationchange',()=>{setTimeout(()=>{orient();renderModes();fit()},350)});
+if(window.visualViewport)visualViewport.addEventListener('resize',orient);
 }
 </script>
 </body></html>
