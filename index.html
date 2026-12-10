@@ -5,7 +5,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#000000">
 <title>無音カメラ</title>
-<meta name="claude:search" content="シャッター音を鳴らさずに写真とビデオを撮れるカメラアプリ。iPhone 標準カメラに似た黒い画面で、モード切替、ズーム、タップでピント・露出、タイマー、グリッド、フィルタ、前後カメラ切替、撮った写真のギャラリーと共有・保存ができる。持ち主のアクセスキーでロックされている。撮った写真は共有シートからカメラロールに保存できる。サイレントカメラ、無音撮影アプリ。">
+<meta name="claude:search" content="シャッター音を鳴らさずに写真とビデオを撮れるカメラアプリ。iPhone 標準カメラに似た黒い画面（縦・横画面対応）で、モード切替、ズーム、タップでピント・露出、タイマー、グリッド、フィルタ、前後カメラ切替、撮った写真のギャラリーと共有・保存ができる。持ち主のアクセスキーでロックされている。撮った写真は共有シートからカメラロールに保存できる。サイレントカメラ、無音撮影アプリ。">
 <style>
 /* VOICE: a shipped iOS camera — quiet, black, instant; nothing but the picture and the controls.
    IDEA: the iPhone Camera app itself, minus the shutter sound.
@@ -121,6 +121,22 @@ button:focus-visible{outline:2px solid var(--y);outline-offset:3px;border-radius
 #lock input{flex:1;height:44px;border-radius:12px;border:0;background:#1c1c1e;color:#fff;font-size:16px;padding:0 12px}
 #lock form button{height:44px;padding:0 16px;border-radius:12px;background:var(--y);color:#000;font-weight:700}
 #lockErr{color:var(--red);font-size:13px;min-height:18px}
+/* landscape: like the iPhone camera, the picture fills the left and the shutter column sits on the right */
+@media (orientation:landscape){
+  #app{max-width:none;display:grid;grid-template-columns:60px minmax(0,1fr) 104px 104px;grid-template-rows:minmax(0,1fr)}
+  .top{height:auto;width:60px;flex-direction:column;padding:12px 0}
+  .pill{writing-mode:vertical-rl;padding:10px 4px}.pill svg{transform:rotate(90deg)}
+  .pill.rec{padding:9px 3px}
+  .under{height:auto;margin:0}
+  #track{flex-direction:column;width:100%;height:auto;gap:12px}
+  #track button{min-height:36px}
+  .opts{flex-direction:column;justify-content:safe center;overflow:auto;padding:8px 4px;gap:8px;transform:translateX(20px)}
+  .under.open .modes{transform:translateX(-20px)}
+  .opts button{height:auto;min-height:32px;padding:6px 8px;white-space:normal;font-size:11px;line-height:1.2;width:96px}
+  .ctrl{height:100%!important;grid-template-columns:1fr;grid-template-rows:1fr auto 1fr;justify-items:center;padding:16px 0}
+  #flip{grid-row:1;align-self:start;justify-self:center}#shutter{grid-row:2}#thumb{grid-row:3;align-self:end;justify-self:center}
+  #roll{max-width:calc(100% - 20px)}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media (max-height:640px){.ctrl{height:100px}#shutter{width:68px;height:68px}#shutter span{width:54px;height:54px}}
 </style></head><body>
@@ -153,6 +169,7 @@ button:focus-visible{outline:2px solid var(--y);outline-offset:3px;border-radius
       <button id="oGrid">グリッド</button>
       <button id="oAuto">自動保存</button>
       <button id="oHq">高画質</button>
+      <button id="oRes">解像度</button>
     </div>
   </div>
   <footer class="ctrl">
@@ -206,7 +223,8 @@ function drawDemo(t){
 }
 
 /* ---------- geometry ---------- */
-const aspect=()=>S.mode==='スクエア'?1:S.mode==='ビデオ'?9/16:S.ratio==='16:9'?9/16:3/4;
+const land=()=>innerWidth>innerHeight;
+const aspect=()=>{const a=S.mode==='スクエア'?1:S.mode==='ビデオ'?9/16:S.ratio==='16:9'?9/16:3/4;return land()?1/a:a};
 function src(){return S.cam&&vid.videoWidth?[vid,vid.videoWidth,vid.videoHeight]:[demo,demo.width,demo.height]}
 function crop(sw,sh,a){let cw=sw,ch=sh;if(sw/sh>a)cw=sh*a;else ch=sw/a;const dz=S.cam?S.zoom/S.hw:S.zoom;cw/=dz;ch/=dz;return[(sw-cw)/2,(sh-ch)/2,cw,ch]}
 const filt=()=>{const f=FILTERS[S.filter][1],e=S.ev&&!S.hwEv?`brightness(${(1+S.ev*.6).toFixed(2)})`:'';return (f+' '+e).trim()||'none'};
@@ -249,12 +267,19 @@ async function startCam(){
     S.hw=1;
     { /* use the sensor's largest mode and continuous focus / exposure / white balance where the browser allows */
       const tr=st.getVideoTracks()[0];let c={};try{c=tr.getCapabilities?tr.getCapabilities():{}}catch(e){}
-      if(c.width&&c.height&&c.width.max>(tr.getSettings().width||0))await tr.applyConstraints({width:{ideal:c.width.max},height:{ideal:c.height.max},frameRate:{ideal:30}}).catch(()=>{});
+      if(c.width&&c.height){
+        const area=()=>{const q=tr.getSettings();return(q.width||0)*(q.height||0)},full=c.width.max*c.height.max;let best=area(),bw=null;
+        for(const[w,h]of[[c.width.max,c.height.max],[c.height.max,c.width.max],[4032,3024],[3024,4032]]){
+          if(best>=full*.98)break;
+          try{await tr.applyConstraints({width:{ideal:w},height:{ideal:h},frameRate:{ideal:30}});const a=area();if(a>best){best=a;bw=[w,h]}}catch(e){}
+        }
+        if(bw&&area()<best)await tr.applyConstraints({width:{ideal:bw[0]},height:{ideal:bw[1]},frameRate:{ideal:30}}).catch(()=>{});
+      }
       const adv=['focusMode','exposureMode','whiteBalanceMode'].filter(k=>c[k]&&c[k].includes('continuous')).map(k=>({[k]:'continuous'}));
       if(adv.length)await tr.applyConstraints({advanced:adv}).catch(()=>{});
       S.caps=c;S.hwEv=!!(c.exposureCompensation&&c.exposureCompensation.max>0);
     }
-    S.stream=st;vid.srcObject=st;await vid.play().catch(()=>{});S.cam=true;frame.classList.add('live');applyView();$('#note').hidden=true;
+    S.stream=st;vid.srcObject=st;await vid.play().catch(()=>{});S.cam=true;frame.classList.add('live');applyView();renderOpts();$('#note').hidden=true;
     st.getVideoTracks()[0].addEventListener('ended',()=>{S.cam=false;frame.classList.remove('live')});
   }catch(e){showNote(e&&e.name==='NotAllowedError'?'カメラへのアクセスが許可されていないため、デモ映像で動作を試せます。':'このビューアではカメラを使えないため、デモ映像で動作を試せます。')}
 }
@@ -268,7 +293,7 @@ async function torch(on){
 function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>el.classList.remove('on'),1400)}
 function renderModes(){
   const tr=$('#track');tr.innerHTML=MODES.map(m=>`<button data-m="${m}" class="${m===S.mode?'on':''}">${m}</button>`).join('');
-  requestAnimationFrame(()=>{const b=tr.querySelector('.on'),w=$('#under').clientWidth;tr.style.transform=`translateX(${w/2-(b.offsetLeft+b.offsetWidth/2)}px)`});
+  requestAnimationFrame(()=>{const b=tr.querySelector('.on'),u=$('#under');tr.style.transform=land()?`translateY(${u.clientHeight/2-(b.offsetTop+b.offsetHeight/2)}px)`:`translateX(${u.clientWidth/2-(b.offsetLeft+b.offsetWidth/2)}px)`});
   const sh=$('#shutter');sh.classList.toggle('vid',S.mode==='ビデオ');sh.setAttribute('aria-label',S.mode==='ビデオ'?'録画':'シャッター');
   $('#oRatio').style.display=S.mode==='写真'?'':'none';
 }
@@ -281,7 +306,7 @@ function renderOpts(){
   $('#oRatio').textContent=S.ratio;
   $('#oTimer').textContent=S.timer?`タイマー ${S.timer}秒`:'タイマー オフ';$('#oTimer').classList.toggle('on',!!S.timer);
   $('#oFilter').textContent=S.filter?FILTERS[S.filter][0]:'フィルタ';$('#oFilter').classList.toggle('on',!!S.filter);
-  $('#oGrid').classList.toggle('on',S.grid);$('#oAuto').classList.toggle('on',S.auto);$('#oAuto').textContent=S.auto?'自動保存 オン':'自動保存 オフ';$('#oHq').classList.toggle('on',S.hq);$('#oHq').textContent=S.hq?'高画質 オン':'高画質 オフ';$('#grid').classList.toggle('on',S.grid);
+  $('#oGrid').classList.toggle('on',S.grid);$('#oAuto').classList.toggle('on',S.auto);$('#oAuto').textContent=S.auto?'自動保存 オン':'自動保存 オフ';$('#oHq').classList.toggle('on',S.hq);$('#oHq').textContent=S.hq?'高画質 オン':'高画質 オフ';{const[,sw,sh]=src();$('#oRes').textContent=S.cam?`${Math.max(sw,sh)}×${Math.min(sw,sh)}`:'解像度'}$('#grid').classList.toggle('on',S.grid);
   pv.style.filter=hasCtxFilter?'':filt();applyView();
 }
 function setMode(m){if(S.rec||S.busy||m===S.mode)return;S.mode=m;setZoom(1);savePrefs();renderModes();renderZoom();fit()}
@@ -339,24 +364,44 @@ setInterval(()=>{if(!S.cam||!vid.videoWidth||document.hidden)return;try{lx.drawI
 const WORKER=`onmessage=e=>{try{
 const{frames,W,H,sx,sy,cw,ch,mirror,sharpen}=e.data,oc=new OffscreenCanvas(W,H),c=oc.getContext('2d',{willReadFrequently:true});
 c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
+const lum=(d,i)=>d[i]*.3+d[i+1]*.59+d[i+2]*.11;
+/* 1. lucky imaging: measure each frame's sharpness on a native-resolution centre patch; the sharpest becomes the reference, shaken frames are dropped */
+const P=384,pc=new OffscreenCanvas(P,P),px=pc.getContext('2d',{willReadFrequently:true});
+const sharp=b=>{px.drawImage(b,sx+cw/2-P/2,sy+ch/2-P/2,P,P,0,0,P,P);const d=px.getImageData(0,0,P,P).data,w4=P*4;let s=0;
+  for(let y=2;y<P-2;y+=2)for(let x=2;x<P-2;x+=2){const i=(y*P+x)*4;s+=Math.abs(4*lum(d,i)-lum(d,i-4)-lum(d,i+4)-lum(d,i-w4)-lum(d,i+w4))}return s};
+const sc=frames.map(sharp),top=Math.max(...sc),ri=sc.indexOf(top);
+const order=[ri,...frames.map((_,i)=>i).filter(i=>i!==ri&&sc[i]>=top*.8)];
+frames.forEach((b,i)=>{if(!order.includes(i)&&b.close)b.close()});
 const get=b=>{c.save();c.clearRect(0,0,W,H);if(mirror){c.translate(W,0);c.scale(-1,1)}c.drawImage(b,sx,sy,cw,ch,0,0,W,H);c.restore();if(b.close)b.close();return c.getImageData(0,0,W,H).data};
-const n=W*H,ref=get(frames[0]),Z=8,zw=W/Z|0,zh=H/Z|0;
-const small=d=>{const o=new Float32Array(zw*zh);for(let y=0;y<zh;y++)for(let x=0;x<zw;x++){const i=((y*Z+4)*W+x*Z+4)*4;o[y*zw+x]=d[i]*.3+d[i+1]*.59+d[i+2]*.11}return o};
-const L=(d,i)=>d[i]*.3+d[i+1]*.59+d[i+2]*.11,rs=small(ref),sum=new Uint16Array(n*3),cnt=new Uint8Array(n);
+const n=W*H,ref=get(frames[ri]),Z=8,zw=W/Z|0,zh=H/Z|0;
+const small=d=>{const o=new Float32Array(zw*zh);for(let y=0;y<zh;y++)for(let x=0;x<zw;x++){const i=((y*Z+3)*W+x*Z+3)*4;o[y*zw+x]=(lum(d,i)+lum(d,i+4)+lum(d,i+W*4)+lum(d,i+W*4+4))/4}return o};
+/* noise level of the reference: sets how different a pixel may be before it is treated as motion */
+let nd=[];for(let y=H/4|0;y<H*3/4;y+=7)for(let x=W/4|0;x<W*3/4;x+=7){const i=(y*W+x)*4;nd.push(Math.abs(lum(ref,i)-lum(ref,i+4)))}
+nd.sort((a,b)=>a-b);const sigma=nd[nd.length>>1]/.954,thr=Math.max(30,Math.min(110,sigma*9));
+const rs=small(ref),sum=new Uint16Array(n*3),cnt=new Uint8Array(n);
 for(let i=0,j=0;i<n;i++,j+=4){sum[i*3]=ref[j];sum[i*3+1]=ref[j+1];sum[i*3+2]=ref[j+2];cnt[i]=1}
-for(let f=1;f<frames.length;f++){
-  const d=get(frames[f]),ds=small(d),R=6,m=R+2;let best=1e18,bx=0,by=0;
+const T=96;
+for(const fi of order.slice(1)){
+  const d=get(frames[fi]),ds=small(d),R=6,m=R+2;let best=1e18,bx=0,by=0;
   for(let oy=-R;oy<=R;oy++)for(let ox=-R;ox<=R;ox++){let s=0;for(let y=m;y<zh-m;y+=2)for(let x=m;x<zw-m;x+=2)s+=Math.abs(rs[y*zw+x]-ds[(y+oy)*zw+x+ox]);if(s<best){best=s;bx=ox;by=oy}}
-  let fx=bx*Z,fy=by*Z,b2=1e18,rx=fx,ry=fy;
-  for(let oy=-4;oy<=4;oy++)for(let ox=-4;ox<=4;ox++){const X=fx+ox,Y=fy+oy;let s=0;for(let y=H/4|0;y<H*3/4;y+=12)for(let x=W/4|0;x<W*3/4;x+=12)s+=Math.abs(L(ref,(y*W+x)*4)-L(d,((y+Y)*W+x+X)*4));if(s<b2){b2=s;rx=X;ry=Y}}
-  fx=rx;fy=ry;
-  for(let y=0;y<H;y++){const yy=y+fy;if(yy<0||yy>=H)continue;for(let x=0;x<W;x++){const xx=x+fx;if(xx<0||xx>=W)continue;const i=y*W+x,j=i*4,k=(yy*W+xx)*4;
-    if(Math.abs(d[k]-ref[j])+Math.abs(d[k+1]-ref[j+1])+Math.abs(d[k+2]-ref[j+2])>110)continue;
-    sum[i*3]+=d[k];sum[i*3+1]+=d[k+1];sum[i*3+2]+=d[k+2];cnt[i]++}}
+  let gx=bx*Z,gy=by*Z,b2=1e18,rx=gx,ry=gy;
+  for(let oy=-4;oy<=4;oy++)for(let ox=-4;ox<=4;ox++){const X=gx+ox,Y=gy+oy;let s=0;for(let y=H/4|0;y<H*3/4;y+=12)for(let x=W/4|0;x<W*3/4;x+=12)s+=Math.abs(lum(ref,(y*W+x)*4)-lum(d,((y+Y)*W+x+X)*4));if(s<b2){b2=s;rx=X;ry=Y}}
+  gx=rx;gy=ry;
+  /* 2. each 96px tile finds its own offset (hand rotation, rolling shutter), then merges pixel by pixel */
+  for(let ty=0;ty<H;ty+=T)for(let tx=0;tx<W;tx+=T){
+    const y1=Math.min(H,ty+T),x1=Math.min(W,tx+T);let tb=1e18,ox0=gx,oy0=gy;
+    for(let oy=-2;oy<=2;oy++)for(let ox=-2;ox<=2;ox++){const X=gx+ox,Y=gy+oy;let s=0,k=0;
+      for(let y=ty+2;y<y1-2;y+=4){const yy=y+Y;if(yy<0||yy>=H)continue;for(let x=tx+2;x<x1-2;x+=4){const xx=x+X;if(xx<0||xx>=W)continue;s+=Math.abs(lum(ref,(y*W+x)*4)-lum(d,(yy*W+xx)*4));k++}}
+      if(k&&s/k<tb){tb=s/k;ox0=X;oy0=Y}}
+    for(let y=ty;y<y1;y++){const yy=y+oy0;if(yy<0||yy>=H)continue;for(let x=tx;x<x1;x++){const xx=x+ox0;if(xx<0||xx>=W)continue;const i=y*W+x,j=i*4,k=(yy*W+xx)*4;
+      if(Math.abs(d[k]-ref[j])+Math.abs(d[k+1]-ref[j+1])+Math.abs(d[k+2]-ref[j+2])>thr)continue;
+      sum[i*3]+=d[k];sum[i*3+1]+=d[k+1];sum[i*3+2]+=d[k+2];cnt[i]++}}
+  }
 }
 const out=new Uint8ClampedArray(n*4);for(let i=0,j=0;i<n;i++,j+=4){const k=cnt[i];out[j]=sum[i*3]/k;out[j+1]=sum[i*3+1]/k;out[j+2]=sum[i*3+2]/k;out[j+3]=255}
-if(sharpen>0){const s0=out.slice(),w4=W*4;for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const j=(y*W+x)*4;for(let q=j;q<j+3;q++){const v=s0[q];out[q]=v+(v-(s0[q-4]+s0[q+4]+s0[q-w4]+s0[q+w4])/4)*sharpen}}}
-postMessage({ok:true,buf:out.buffer,W,H},[out.buffer])}catch(err){postMessage({ok:false,msg:String(err)})}}`;
+/* 3. unsharp mask, gentler where few frames merged (noise would be sharpened too) */
+if(sharpen>0){const s0=out.slice(),w4=W*4,base=Math.min(1,order.length/3);for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const j=(y*W+x)*4,a=sharpen*(.5+.5*Math.min(1,cnt[y*W+x]/3))*(.6+.4*base);for(let q=j;q<j+3;q++){const v=s0[q];out[q]=v+(v-(s0[q-4]+s0[q+4]+s0[q-w4]+s0[q+w4])/4)*a}}}
+postMessage({ok:true,buf:out.buffer,W,H,used:order.length,of:frames.length},[out.buffer])}catch(err){postMessage({ok:false,msg:String(err)})}}`;
 let wk=null;function merge(job){return new Promise((res,rej)=>{
   try{if(!wk)wk=new Worker(URL.createObjectURL(new Blob([WORKER],{type:'text/javascript'})))}catch(e){return rej(e)}
   wk.onmessage=e=>e.data.ok?res(e.data):rej(new Error(e.data.msg));wk.onerror=e=>{wk=null;rej(e)};
@@ -370,14 +415,14 @@ async function shoot(){
     if(S.timer)await countdown(S.timer);
     let lit=false,white=false;
     if(S.flash){if(S.facing!=='user'&&await torch(true)){lit=true;await wait(380)}else{white=true;$('#white').classList.add('on');await wait(260)}}
-    const[,sw,sh]=src(),[sx,sy,cw,ch]=crop(sw,sh,aspect()),up=Math.max(1,Math.min(2,2400/Math.max(cw,ch)));
+    const[,sw,sh]=src(),[sx,sy,cw,ch]=crop(sw,sh,aspect()),up=1;
     const W=Math.round(cw*up),H=Math.round(ch*up),c=document.createElement('canvas');c.width=W;c.height=H;
     let blob=null;
     if(canMerge()){
-      let frames=null;try{frames=await grab(S.dark?8:4)}catch(e){}
+      let frames=null;try{frames=await grab(S.dark?8:6)}catch(e){}
       if(lit)torch(false);if(white)$('#white').classList.remove('on');lit=white=false;blink();
       if(frames){$('#thumb').classList.add('proc');
-        try{const m=await merge({frames,W,H,sx,sy,cw,ch,mirror:mirror(),sharpen:S.dark?.25:.4});
+        try{const m=await merge({frames,W,H,sx,sy,cw,ch,mirror:mirror(),sharpen:S.dark?.3:.5});
           const img=new ImageData(new Uint8ClampedArray(m.buf),W,H),f=filt();
           if(f==='none')c.getContext('2d').putImageData(img,0,0);
           else{const t=document.createElement('canvas');t.width=W;t.height=H;t.getContext('2d').putImageData(img,0,0);const cx=c.getContext('2d');cx.filter=f;cx.drawImage(t,0,0)}
@@ -446,6 +491,7 @@ $('#oRatio').addEventListener('click',()=>{S.ratio=S.ratio==='4:3'?'16:9':'4:3';
 $('#oTimer').addEventListener('click',()=>{S.timer=TIMERS[(TIMERS.indexOf(S.timer)+1)%TIMERS.length];savePrefs();renderOpts()});
 $('#oFilter').addEventListener('click',()=>{S.filter=(S.filter+1)%FILTERS.length;savePrefs();renderOpts();toast(FILTERS[S.filter][0])});
 $('#oGrid').addEventListener('click',()=>{S.grid=!S.grid;savePrefs();renderOpts()});
+$('#oRes').addEventListener('click',()=>{const[,sw,sh]=src(),[, ,cw,ch]=crop(sw,sh,aspect());toast(`カメラ ${sw}×${sh} → 写真 ${Math.round(cw)}×${Math.round(ch)}`)});
 $('#oHq').addEventListener('click',()=>{S.hq=!S.hq;savePrefs();renderOpts();toast(S.hq?'複数枚合成でノイズを減らします':'1枚撮りで素早く撮影')});
 $('#oAuto').addEventListener('click',()=>{S.auto=!S.auto;savePrefs();renderOpts();toast(S.auto?'撮影するたびにカメラロールへ保存':'あとでまとめて保存')});
 $('#flip').addEventListener('click',async()=>{if(S.rec)return;const f=$('#flip');f.classList.toggle('turn');frame.classList.add('flip');S.facing=S.facing==='user'?'environment':'user';S.zoom=1;S.hw=1;renderZoom();savePrefs();await Promise.all([startCam(),wait(260)]);frame.classList.remove('flip')});
@@ -486,7 +532,7 @@ function boot(){if(started)return;started=true;$('#lock').hidden=true;renderMode
 $('#lockForm').addEventListener('submit',async e=>{e.preventDefault();if(await tryKey($('#lockKey').value)){if(location.hash.slice(1)!==$('#lockKey').value.trim())location.hash=$('#lockKey').value.trim();boot()}else $('#lockErr').textContent='キーが違います'});
 (async()=>{let saved='';try{saved=localStorage.getItem('silentcam-key')||''}catch(e){}
   if(await tryKey(decodeURIComponent(location.hash.slice(1)))||await tryKey(saved))boot()})();
-addEventListener('resize',renderModes);
+addEventListener('resize',()=>{renderModes();fit()});
 }
 </script>
 </body></html>
